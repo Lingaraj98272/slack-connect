@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Slack Connector</title>
+<style>
+  :root{
+    --bg:#0b0f14;
+    --card:#0f1720;
+    --muted:#9aa6b2;
+    --accent:#7c5cff;
+    --accent-2:#00d4ff;
+    --danger:#ff6b6b;
+    --success:#2ecc71;
+    --glass: rgba(255,255,255,0.03);
+    --glass-2: rgba(255,255,255,0.02);
+    --radius:12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", "Segoe UI Mono", monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    background: linear-gradient(180deg, rgba(10,12,15,1) 0%, rgba(6,8,10,1) 100%);
+    color:#e6eef6;
+    -webkit-font-smoothing:antialiased;
+    -moz-osx-font-smoothing:grayscale;
+    padding:28px;
+  }
+
+  .app{
+    max-width:1100px;
+    margin:0 auto;
+    display:grid;
+    grid-template-columns: 420px 1fr 360px;
+    gap:20px;
+    align-items:start;
+  }
+
+  header{
+    grid-column:1/-1;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:16px;
+    margin-bottom:12px;
+  }
+  h1{margin:0;font-size:18px;letter-spacing:0.2px}
+  .sub{color:var(--muted);font-size:13px}
+
+  .card{
+    background:linear-gradient(180deg,var(--card), rgba(12,16,22,0.9));
+    border-radius:var(--radius);
+    padding:16px;
+    box-shadow: 0 6px 18px rgba(2,6,12,0.6);
+    border:1px solid rgba(255,255,255,0.03);
+  }
+
+  /* Left column: Connect + Composer */
+  .connect .status{
+    display:flex;align-items:center;gap:12px;margin-bottom:10px;
+  }
+  .dot{width:10px;height:10px;border-radius:50%}
+  .dot.connected{background:linear-gradient(180deg,var(--success),#1fb25a)}
+  .dot.disconnected{background:linear-gradient(180deg,#444,#333)}
+  .btn{
+    padding:8px 12px;border-radius:10px;border:none;cursor:pointer;font-weight:600;
+    background:linear-gradient(90deg,var(--accent), #5a3bff); color:white;
+    box-shadow: 0 6px 14px rgba(124,92,255,0.12);
+  }
+  .btn.ghost{
+    background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted);
+    box-shadow:none;font-weight:500;
+  }
+  .small{font-size:13px;padding:7px 10px;border-radius:8px}
+
+  label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+  select,input[type="text"],textarea,input[type="datetime-local"]{
+    width:100%;padding:10px;border-radius:10px;border:none;background:var(--glass);
+    color:inherit;font-size:14px;outline:none;
+  }
+  textarea{min-height:110px;resize:vertical}
+
+  .row{display:flex;gap:10px}
+  .muted{color:var(--muted);font-size:13px}
+
+  /* middle: preview + sent log */
+  .preview{
+    display:flex;flex-direction:column;gap:12px;
+  }
+  .sent-log{max-height:400px;overflow:auto;padding-right:6px}
+  .message{
+    background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+    padding:10px;border-radius:10px;margin-bottom:8px;border:1px solid rgba(255,255,255,0.02);
+    font-size:14px;
+  }
+  .meta{font-family:var(--mono);font-size:12px;color:var(--muted);margin-bottom:4px}
+
+  /* right: scheduled list */
+  .scheduled-list{max-height:650px;overflow:auto;padding-right:6px}
+  .scheduled-item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border-radius:10px;background:var(--glass-2);margin-bottom:8px;border:1px solid rgba(255,255,255,0.02)}
+  .pill{font-size:12px;padding:6px 8px;border-radius:999px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.02)}
+
+  footer{grid-column:1/-1;margin-top:18px;color:var(--muted);font-size:13px;text-align:center}
+
+  /* responsive */
+  @media (max-width:1000px){
+    .app{grid-template-columns:1fr; padding-bottom:60px}
+    .card{margin-bottom:12px}
+  }
+
+  .tokens{
+    margin-top:10px;padding:10px;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);font-size:13px
+  }
+
+  .danger{background:linear-gradient(90deg,var(--danger),#ff5a5a);color:white}
+  .ok{background:linear-gradient(90deg,var(--success),#23b96a);color:white}
+
+  .flex{display:flex;gap:8px;align-items:center}
+  .tiny{font-size:12px;color:var(--muted)}
+  .empty{color:var(--muted);padding:16px;border-radius:10px;text-align:center;background:transparent}
+</style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div>
+        <h1>Slack Connector</h1>
+        
+      </div>
+     
+    </header>
+
+    <!-- Left column -->
+    <div class="card connect">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div class="status">
+            <div id="connDot" class="dot disconnected"></div>
+            <div>
+              <div id="workspaceName">Not connected</div>
+              <div class="tiny" id="workspaceSub">Connect workspace to start</div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end">
+          <button id="connectBtn" class="btn small">Connect</button>
+          <button id="disconnectBtn" class="btn small ghost" style="display:none">Disconnect</button>
+        </div>
+      </div>
+
+      <div class="tokens" id="tokenBox" style="display:none">
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;">
+          <div>
+            <div style="font-weight:700" id="tokenWorkspace">-</div>
+            <div class="tiny" id="tokenInfo">Access token expires in <span id="expiresIn">—</span></div>
+          </div>
+          <div style="text-align:right">
+            <div class="tiny">Access</div>
+            <div id="accessBadge" class="pill">—</div>
+          </div>
+        </div>
+        <div style="margin-top:10px;font-size:12px;color:var(--muted)">
+          Tokens stored locally in <code>localStorage</code>. This simulates secure storage for the demo.
+        </div>
+      </div>
+
+      <hr style="border:none;height:1px;background:rgba(255,255,255,0.02);margin:14px 0">
+
+      <label for="channelSelect">Select channel</label>
+      <select id="channelSelect">
+        <option value="#general">#general</option>
+        <option value="#random">#random</option>
+        <option value="#announcements">#announcements</option>
+        <option value="#team-dev">#team-dev</option>
+      </select>
+
+      <label for="messageText" style="margin-top:12px">Message</label>
+      <textarea id="messageText" placeholder="Write a message... (supports multiline)"></textarea>
+
+      <div style="display:flex;gap:10px;margin-top:10px">
+        <button id="sendNow" class="btn">Send Now</button>
+        <button id="scheduleBtn" class="btn ghost" style="background:transparent;color:var(--accent);border:1px solid rgba(124,92,255,0.1)">Schedule</button>
+      </div>
+
+      <div id="scheduleBox" style="margin-top:12px;display:none">
+        <label for="scheduleAt">Send on (local time)</label>
+        <input id="scheduleAt" type="datetime-local" />
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button id="confirmSchedule" class="btn small">Confirm Schedule</button>
+          <button id="cancelSchedule" class="btn small ghost">Cancel</button>
+        </div>
+      </div>
+
+      <div style="margin-top:14px">
+        <div class="muted">Quick actions</div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button id="clearSent" class="btn ghost small">Clear Sent Log</button>
+          <button id="clearScheduled" class="btn ghost small">Clear Scheduled</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Middle column -->
+    <div class="card preview">
+      <div style="display:flex;justify-content:space-between;align-items:start">
+        <div>
+          <div style="font-weight:700">Message Preview & Sent Log</div>
+         
+        </div>
+        
+      </div>
+
+      <div style="margin-top:12px">
+        <div class="muted">Preview</div>
+        <div id="messagePreview" class="message" style="min-height:72px">Your composed message will appear here.</div>
+      </div>
+
+      <div style="margin-top:12px">
+        <div class="muted">Sent messages</div>
+        <div id="sentLog" class="sent-log" style="margin-top:8px"></div>
+      </div>
+    </div>
+
+    <!-- Right column -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div style="font-weight:700">Scheduled Messages</div>
+          <div class="tiny">Messages scheduled for future delivery</div>
+        </div>
+        <div class="tiny" id="nextDue">Next due: —</div>
+      </div>
+
+      <div style="margin-top:12px" class="scheduled-list" id="scheduledList"></div>
+
+      
+  </div>
+
+<script>
+/*
+  Slack Connect — Local Simulator
+  - Save this file as index.html and open in browser
+  - All data stored in localStorage under:
+      "slack_connect_tokens"  -> { workspace, accessToken, refreshToken, accessExpiresAt (ISO), refreshIssuedAt }
+      "slack_connect_scheduled" -> array of scheduled message objects
+      "slack_connect_sent" -> array of sent message objects
+
+  Behavior:
+  - Connect: prompts for workspace name and creates simulated tokens.
+  - Access tokens last ~60 seconds (demo); refresh token simulates renewing access token.
+  - Scheduler checks every 6s for due messages and sends them (moves to sent log).
+  - Scheduled messages persist and are processed on page load as well.
+*/
+
+const LS_TOKENS = 'slack_connect_tokens';
+const LS_SCHEDULE = 'slack_connect_scheduled';
+const LS_SENT = 'slack_connect_sent';
+
+const connectBtn = document.getElementById('connectBtn');
+const disconnectBtn = document.getElementById('disconnectBtn');
+const connDot = document.getElementById('connDot');
+const workspaceNameEl = document.getElementById('workspaceName');
+const workspaceSubEl = document.getElementById('workspaceSub');
+const tokenBox = document.getElementById('tokenBox');
+const tokenWorkspace = document.getElementById('tokenWorkspace');
+const expiresInEl = document.getElementById('expiresIn');
+const accessBadge = document.getElementById('accessBadge');
+
+const channelSelect = document.getElementById('channelSelect');
+const messageText = document.getElementById('messageText');
+const sendNowBtn = document.getElementById('sendNow');
+const scheduleBtn = document.getElementById('scheduleBtn');
+const scheduleBox = document.getElementById('scheduleBox');
+const scheduleAt = document.getElementById('scheduleAt');
+const confirmSchedule = document.getElementById('confirmSchedule');
+const cancelSchedule = document.getElementById('cancelSchedule');
+
+const messagePreview = document.getElementById('messagePreview');
+const sentLog = document.getElementById('sentLog');
+
+const scheduledList = document.getElementById('scheduledList');
+const nextDueEl = document.getElementById('nextDue');
+
+const clearSentBtn = document.getElementById('clearSent');
+const clearScheduledBtn = document.getElementById('clearScheduled');
+
+const disconnect = () => {
+  localStorage.removeItem(LS_TOKENS);
+  renderConnection();
+};
+
+function nowISO(){ return new Date().toISOString(); }
+
+// --- Token helpers (simulated) ---
+// generate a pseudo-random token
+function randToken(len=24){
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let s=''; for(let i=0;i<len;i++) s += chars[Math.floor(Math.random()*chars.length)];
+  return s;
+}
+
+// create simulated tokens: access valid for 60s, refresh longer
+function createTokens(workspaceName){
+  const issued = new Date();
+  const accessTTL = 60; // seconds for demo — short to show refresh flow
+  const accessExpiresAt = new Date(issued.getTime() + accessTTL*1000).toISOString();
+  const tokens = {
+    workspace: workspaceName,
+    accessToken: 'at_' + randToken(32),
+    refreshToken: 'rt_' + randToken(40),
+    accessExpiresAt,
+    refreshIssuedAt: issued.toISOString()
+  };
+  localStorage.setItem(LS_TOKENS, JSON.stringify(tokens));
+  return tokens;
+}
+
+function loadTokens(){
+  try {
+    const t = localStorage.getItem(LS_TOKENS);
+    return t ? JSON.parse(t) : null;
+  } catch(e){
+    console.error(e); return null;
+  }
+}
+
+// simulated refresh: if refresh token exists, issue new access token for 60s
+function refreshAccessIfNeeded(){
+  const tokens = loadTokens();
+  if(!tokens) return null;
+  const expires = new Date(tokens.accessExpiresAt);
+  const now = new Date();
+  if(now < expires) return tokens; // still valid
+  // simulate calling refresh endpoint: create new access token
+  console.info('Access token expired, refreshing using refresh token...');
+  tokens.accessToken = 'at_' + randToken(32);
+  const newExpiry = new Date(Date.now() + 60*1000); // 60s
+  tokens.accessExpiresAt = newExpiry.toISOString();
+  tokens.refreshIssuedAt = new Date().toISOString();
+  localStorage.setItem(LS_TOKENS, JSON.stringify(tokens));
+  return tokens;
+}
+
+// show remaining seconds
+function getExpiresRemainingISO(iso){
+  if(!iso) return '-';
+  const rem = Math.floor((new Date(iso).getTime() - Date.now())/1000);
+  return rem>0 ? rem + 's' : 'expired';
+}
+
+// --- Scheduling & sending ---
+
+function loadScheduled(){ return JSON.parse(localStorage.getItem(LS_SCHEDULE) || '[]'); }
+function saveScheduled(arr){ localStorage.setItem(LS_SCHEDULE, JSON.stringify(arr)); }
+
+function loadSent(){ return JSON.parse(localStorage.getItem(LS_SENT) || '[]'); }
+function saveSent(arr){ localStorage.setItem(LS_SENT, JSON.stringify(arr)); }
+
+function sendMessageImmediate(obj){
+  // Ensure access token valid (simulate refresh if needed)
+  const tokens = refreshAccessIfNeeded();
+  if(!tokens) {
+    alert('No connected workspace. Please Connect first.');
+    return false;
+  }
+  // Simulate "sending": push to sent log with timestamp
+  const sent = loadSent();
+  const item = {
+    id: 'sent_' + Date.now() + '_' + Math.floor(Math.random()*1000),
+    workspace: tokens.workspace,
+    channel: obj.channel,
+    text: obj.text,
+    sentAt: nowISO(),
+    viaAccessToken: tokens.accessToken.slice(0,8) + '...' // masked
+  };
+  sent.unshift(item);
+  saveSent(sent);
+  renderSent();
+  return true;
+}
+
+function scheduleMessage(channel, text, scheduledAtISO){
+  const arr = loadScheduled();
+  const item = {
+    id: 'sch_' + Date.now() + '_' + Math.floor(Math.random()*1000),
+    channel,
+    text,
+    scheduledAt: scheduledAtISO,
+    createdAt: nowISO(),
+    status: 'scheduled'
+  };
+  arr.push(item);
+  saveScheduled(arr);
+  renderScheduled();
+  return item;
+}
+
+function cancelScheduled(id){
+  let arr = loadScheduled();
+  arr = arr.map(s => {
+    if(s.id === id){
+      return {...s, status: 'cancelled', cancelledAt: nowISO()};
+    }
+    return s;
+  });
+  saveScheduled(arr);
+  renderScheduled();
+}
+
+// Process due scheduled messages: send those with scheduledAt <= now and status scheduled
+function processDueMessages(){
+  const arr = loadScheduled();
+  const now = new Date();
+  let changed=false;
+  for(let s of arr){
+    if(s.status === 'scheduled'){
+      const scheduledTime = new Date(s.scheduledAt);
+      if(isNaN(scheduledTime)) {
+        // bad date: mark cancelled
+        s.status = 'failed';
+        s.error = 'Invalid date';
+        changed=true;
+        continue;
+      }
+      if(scheduledTime <= now){
+        // attempt to send
+        const ok = sendMessageImmediate({channel: s.channel, text: s.text});
+        s.status = ok ? 'sent' : 'failed';
+        s.sentAt = nowISO();
+        changed=true;
+      }
+    }
+  }
+  if(changed) saveScheduled(arr);
+  renderScheduled();
+  renderSent();
+}
+
+// --- Rendering UI ---
+
+function renderConnection(){
+  const tokens = loadTokens();
+  if(tokens){
+    connDot.classList.remove('disconnected'); connDot.classList.add('connected');
+    workspaceNameEl.textContent = tokens.workspace;
+    workspaceSubEl.textContent = 'Connected (simulated)';
+    tokenBox.style.display = 'block';
+    tokenWorkspace.textContent = tokens.workspace;
+    disconnectBtn.style.display = 'inline-block';
+    connectBtn.style.display = 'none';
+    // expiry
+    const rem = getExpiresRemainingISO(tokens.accessExpiresAt);
+    expiresInEl.textContent = rem;
+    accessBadge.textContent = tokens.accessToken.slice(0,6) + '...';
+    accessBadge.className = 'pill';
+    // set color if expired
+    if(rem === 'expired') {
+      accessBadge.style.background = 'linear-gradient(90deg,#ff6b6b,#ff5050)';
+    } else {
+      accessBadge.style.background = 'linear-gradient(90deg,var(--success),#23b96a)';
+    }
+  } else {
+    connDot.classList.remove('connected'); connDot.classList.add('disconnected');
+    workspaceNameEl.textContent = 'Not connected';
+    workspaceSubEl.textContent = 'Connect workspace to start';
+    tokenBox.style.display = 'none';
+    disconnectBtn.style.display = 'none';
+    connectBtn.style.display = 'inline-block';
+  }
+}
+
+function renderPreview(){
+  const ch = channelSelect.value;
+  const txt = messageText.value.trim();
+  const lines = txt.split('\n').map(l => l.trim()).filter(Boolean).join('\n') || '<i style="color:var(--muted)">Empty message</i>';
+  messagePreview.innerHTML = '<div class="meta">'+escapeHtml(ch)+'</div><div style="white-space:pre-wrap">'+escapeHtmlAllowLines(txt)+'</div>';
+}
+
+function renderSent(){
+  const arr = loadSent();
+  if(arr.length === 0){
+    sentLog.innerHTML = '<div class="empty">No sent messages yet.</div>';
+    return;
+  }
+  sentLog.innerHTML = '';
+  for(let s of arr){
+    const el = document.createElement('div');
+    el.className = 'message';
+    el.innerHTML = `<div class="meta">${escapeHtml(s.channel)} • ${new Date(s.sentAt).toLocaleString()}</div>
+      <div style="white-space:pre-wrap">${escapeHtmlAllowLines(s.text)}</div>
+      <div class="tiny" style="margin-top:8px;color:var(--muted)">via token ${escapeHtml(s.viaAccessToken)}</div>`;
+    sentLog.appendChild(el);
+  }
+}
+
+function renderScheduled(){
+  const arr = loadScheduled().slice().sort((a,b)=> new Date(a.scheduledAt)-new Date(b.scheduledAt));
+  scheduledList.innerHTML = '';
+  if(arr.length===0){
+    scheduledList.innerHTML = '<div class="empty">No scheduled messages.</div>';
+    nextDueEl.textContent = 'Next due: —';
+    return;
+  }
+  const next = arr.find(x=>x.status==='scheduled' && new Date(x.scheduledAt)>=new Date());
+  nextDueEl.textContent = next ? 'Next due: ' + new Date(next.scheduledAt).toLocaleString() : 'Next due: —';
+
+  for(let s of arr){
+    const item = document.createElement('div');
+    item.className = 'scheduled-item';
+    const left = document.createElement('div');
+    left.style.flex='1';
+    left.innerHTML = `<div style="font-weight:700">${escapeHtml(s.channel)}</div>
+      <div style="white-space:pre-wrap;margin-top:6px">${escapeHtmlAllowLines(s.text)}</div>
+      <div class="tiny" style="margin-top:6px;color:var(--muted)">scheduled: ${isValidDate(s.scheduledAt) ? new Date(s.scheduledAt).toLocaleString() : 'invalid date'}</div>`;
+
+    const right = document.createElement('div');
+    right.style.textAlign='right';
+    if(s.status === 'scheduled'){
+      const cancel = document.createElement('button');
+      cancel.className = 'btn small ghost';
+      cancel.textContent = 'Cancel';
+      cancel.onclick = ()=> {
+        if(confirm('Cancel this scheduled message?')) {
+          cancelScheduled(s.id);
+        }
+      };
+      right.appendChild(cancel);
+      const when = document.createElement('div');
+      when.className = 'pill';
+      const diff = Math.floor((new Date(s.scheduledAt).getTime() - Date.now())/1000);
+      when.textContent = diff>0 ? diff+'s' : 'due';
+      when.style.marginTop='8px';
+      right.appendChild(when);
+    } else {
+      const statusP = document.createElement('div');
+      statusP.className = s.status==='sent' ? 'pill ok' : (s.status==='cancelled' ? 'pill' : 'pill');
+      statusP.textContent = s.status;
+      right.appendChild(statusP);
+      if(s.sentAt) {
+        const t = document.createElement('div'); t.className='tiny'; t.textContent = new Date(s.sentAt).toLocaleString(); t.style.marginTop='8px';
+        right.appendChild(t);
+      }
+    }
+
+    item.appendChild(left);
+    item.appendChild(right);
+    scheduledList.appendChild(item);
+  }
+}
+
+// small helpers
+function isValidDate(d){ return !isNaN(new Date(d)); }
+
+function escapeHtml(s){
+  if(!s) return '';
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function escapeHtmlAllowLines(s){
+  if(!s) return '';
+  return escapeHtml(s).replace(/\n/g,'\n');
+}
+
+// --- Events ---
+connectBtn.addEventListener('click', ()=>{
+  const name = prompt('Enter a workspace name (for demo):', 'demo-workspace');
+  if(!name) return;
+  createTokens(name);
+  renderConnection();
+ 
+});
+
+disconnectBtn.addEventListener('click', ()=>{
+  if(!confirm('Disconnect and remove local tokens?')) return;
+  disconnect();
+  alert('Disconnected.');
+});
+
+sendNowBtn.addEventListener('click', ()=>{
+  const ch = channelSelect.value;
+  const txt = messageText.value.trim();
+  if(!txt){ alert('Message is empty.'); return; }
+  const ok = sendMessageImmediate({channel: ch, text: txt});
+  if(ok){
+    messageText.value = '';
+    renderPreview();
+    renderSent();
+  
+  } else {
+    alert('Failed to send: no workspace connected.');
+  }
+});
+
+scheduleBtn.addEventListener('click', ()=>{
+  scheduleBox.style.display = 'block';
+  // default schedule time: +1 minute
+  const defaultTime = new Date(Date.now()+60*1000);
+  scheduleAt.value = defaultTime.toISOString().slice(0,16);
+});
+
+cancelSchedule.addEventListener('click', ()=>{
+  scheduleBox.style.display = 'none';
+});
+
+confirmSchedule.addEventListener('click', ()=>{
+  const dt = scheduleAt.value;
+  if(!dt){ alert('Please pick a date & time.'); return; }
+  const scheduledISO = new Date(dt).toISOString();
+  const ch = channelSelect.value;
+  const txt = messageText.value.trim();
+  if(!txt){ alert('Message is empty.'); return; }
+  scheduleMessage(ch, txt, scheduledISO);
+  scheduleBox.style.display = 'none';
+  messageText.value = '';
+  renderPreview();});
+
+messageText.addEventListener('input', renderPreview);
+channelSelect.addEventListener('change', renderPreview);
+clearSentBtn.addEventListener('click', ()=>{
+  if(confirm('Clear sent log? This cannot be undone.')){
+    localStorage.removeItem(LS_SENT);
+    renderSent();
+  }
+});
+clearScheduledBtn.addEventListener('click', ()=>{
+  if(confirm('Clear all scheduled messages?')){
+    localStorage.removeItem(LS_SCHEDULE);
+    renderScheduled();
+  }
+});
+
+// --- Scheduler loop ---
+function startScheduler(){
+  // Frequent check (every 6s) to simulate reliable delivery; also update token expiry display
+  setInterval(()=>{
+    processDueMessages();
+    const tokens = loadTokens();
+    if(tokens){
+      expiresInEl.textContent = getExpiresRemainingISO(tokens.accessExpiresAt);
+      // style refresh
+      const remStr = getExpiresRemainingISO(tokens.accessExpiresAt);
+      if(remStr === 'expired'){
+        accessBadge.style.background = 'linear-gradient(90deg,#ff6b6b,#ff5050)';
+      } else {
+        accessBadge.style.background = 'linear-gradient(90deg,var(--success),#23b96a)';
+      }
+    }
+  }, 6000);
+}
+
+// On page load: render UI and check missed messages (processDueMessages)
+function init(){
+  renderConnection();
+  renderPreview();
+  renderSent();
+  renderScheduled();
+  // Immediately attempt to refresh token if expired so manual actions work
+  refreshAccessIfNeeded();
+  processDueMessages();
+  startScheduler();
+}
+init();
+
+</script>
+</body>
+</html>
